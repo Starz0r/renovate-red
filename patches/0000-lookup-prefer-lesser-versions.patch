@@ -1,0 +1,280 @@
+diff --git a/docs/usage/configuration-options.md b/docs/usage/configuration-options.md
+index 222ca80dea..658b1f6667 100644
+--- a/docs/usage/configuration-options.md
++++ b/docs/usage/configuration-options.md
+@@ -4772,6 +4772,28 @@ These scenarios include if a `baseBranch` or if there is a grouped update and ei
+ 
+ Using this option allows you to skip these default behaviors and use other templating methods to control the format of the PR title.
+ 
++## `preferLesserMinor`
++
++By default, Renovate proposes the latest release which is above the current version.
++Set `preferLesserMinor` to `true` to get the lowest `major.minor` release above the current version instead, so that dependencies move up one minor version at a time.
++
++For example, if the current version is `1.0.0` and the releases `1.2.0`, `1.1.0`, `1.0.2` and `1.0.1` are available, then Renovate proposes `1.1.0`.
++
++Patch releases within that `major.minor` are not distinguished by this option, so the newest one is proposed as usual.
++If there is no `major.minor` release above the current version, then this option has no effect.
++
++## `preferLesserPatch`
++
++Like `preferLesserMinor`, but Renovate proposes the lowest `major.minor.patch` release above the current version instead, so that dependencies move up one patch version at a time.
++
++For example, if the current version is `1.0.0` and the releases `1.2.0`, `1.1.0`, `1.0.2` and `1.0.1` are available, then Renovate proposes `1.0.1`.
++
++This option takes precedence over `preferLesserMinor` when both are enabled.
++
++!!! note
++  Renovate proposes no other release for a dependency while one of these options applies, so any higher minor or major release is proposed on a later run, once the current version has moved up.
++  Vulnerability alerts are not affected by these options.
++
+ ## `printConfig`
+ 
+ This option is useful for troubleshooting, particularly if using presets.
+diff --git a/lib/config/options/index.ts b/lib/config/options/index.ts
+index 3ff7c07bad..ab65320bb1 100644
+--- a/lib/config/options/index.ts
++++ b/lib/config/options/index.ts
+@@ -2147,6 +2147,24 @@ const options: Readonly<RenovateOptions>[] = [
+     type: 'boolean',
+     default: false,
+   },
++  {
++    name: 'preferLesserMinor',
++    scopes: lookupScopes,
++    description:
++      'If set to `true`, Renovate will update dependencies to the lowest `major.minor` release above the current version, instead of the latest release.',
++    stage: 'package',
++    type: 'boolean',
++    default: false,
++  },
++  {
++    name: 'preferLesserPatch',
++    scopes: lookupScopes,
++    description:
++      'If set to `true`, Renovate will update dependencies to the lowest `major.minor.patch` release above the current version, instead of the latest release. Takes precedence over `preferLesserMinor`.',
++    stage: 'package',
++    type: 'boolean',
++    default: false,
++  },
+   {
+     name: 'separateMajorMinor',
+     scopes: lookupScopes,
+diff --git a/lib/config/types.ts b/lib/config/types.ts
+index 214113dda8..401ea8f308 100644
+--- a/lib/config/types.ts
++++ b/lib/config/types.ts
+@@ -135,6 +135,8 @@ export interface RenovateSharedConfig {
+   pinDigests?: boolean;
+   platformAutomerge?: boolean;
+   platformCommit?: PlatformCommitOptions;
++  preferLesserMinor?: boolean;
++  preferLesserPatch?: boolean;
+   postUpgradeTasks?: PostUpgradeTasks;
+   prBodyColumns?: string[];
+   prBodyDefinitions?: Record<string, string>;
+diff --git a/lib/config/validation.ts b/lib/config/validation.ts
+index 1484964f6d..e0b113babc 100644
+--- a/lib/config/validation.ts
++++ b/lib/config/validation.ts
+@@ -644,6 +644,8 @@ export async function validateConfig(
+                         'followTag',
+                         'ignoreDeps',
+                         'ignoreUnstable',
++                        'preferLesserMinor',
++                        'preferLesserPatch',
+                         'rangeStrategy',
+                         'registryUrls',
+                         'respectLatest',
+diff --git a/lib/workers/repository/process/lookup/filter.ts b/lib/workers/repository/process/lookup/filter.ts
+index 719531c850..eb71beedb7 100644
+--- a/lib/workers/repository/process/lookup/filter.ts
++++ b/lib/workers/repository/process/lookup/filter.ts
+@@ -51,12 +51,85 @@ function filterByMaxMajorIncrement(
+   });
+ }
+ 
++/**
++ * Keep only the releases in the lowest `major.minor` (`preferLesserMinor`) or `major.minor.patch` (`preferLesserPatch`) group above the current version's.
++ * `preferLesserPatch` takes precedence when both are enabled.
++ */
++function filterLesserReleases(
++  config: FilterConfig,
++  currentVersion: string,
++  releases: Release[],
++  versioningApi: VersioningApi,
++): Release[] {
++  const depth = config.preferLesserPatch ? 3 : 2;
++
++  // The leading `depth` parts of a version, e.g. `1.2` for `1.2.3`. A part the versioning can't name is empty, so releases which lack it still group together
++  function prefix(version: string): string {
++    return [
++      versioningApi.getMajor(version),
++      versioningApi.getMinor(version),
++      versioningApi.getPatch(version),
++    ]
++      .slice(0, depth)
++      .join('.');
++  }
++
++  const currentPrefix = prefix(currentVersion);
++  // Every release is kept when none is above the current group, e.g. only patch releases with `preferLesserMinor`
++  let lowestPrefix = currentPrefix;
++  const sortedReleases = releases.toSorted((a, b) =>
++    versioningApi.sortVersions(a.version, b.version),
++  );
++  for (const release of sortedReleases) {
++    const releasePrefix = prefix(release.version);
++    if (releasePrefix !== currentPrefix) {
++      // Releases in the current group sort below every other, so the first one outside it is in the lowest group above it
++      lowestPrefix = releasePrefix;
++      break;
++    }
++  }
++
++  return releases.filter((release) => prefix(release.version) === lowestPrefix);
++}
++
+ export function filterVersions(
+   config: FilterConfig,
+   currentVersion: string,
+   latestVersion: string,
+   releases: Release[],
+   versioningApi: VersioningApi,
++): Release[] {
++  const filteredReleases = filterVersionsByOptions(
++    config,
++    currentVersion,
++    latestVersion,
++    releases,
++    versioningApi,
++  );
++
++  // Vulnerability alerts must reach the release which fixes them, so they never settle for a lesser one
++  if (config.isVulnerabilityAlert) {
++    return filteredReleases;
++  }
++
++  if (!config.preferLesserMinor && !config.preferLesserPatch) {
++    return filteredReleases;
++  }
++
++  return filterLesserReleases(
++    config,
++    currentVersion,
++    filteredReleases,
++    versioningApi,
++  );
++}
++
++function filterVersionsByOptions(
++  config: FilterConfig,
++  currentVersion: string,
++  latestVersion: string,
++  releases: Release[],
++  versioningApi: VersioningApi,
+ ): Release[] {
+   const { ignoreUnstable, ignoreDeprecated, respectLatest, maxMajorIncrement } =
+     config;
+diff --git a/lib/workers/repository/process/lookup/index.spec.ts b/lib/workers/repository/process/lookup/index.spec.ts
+index 7f85af653d..79f7886f76 100644
+--- a/lib/workers/repository/process/lookup/index.spec.ts
++++ b/lib/workers/repository/process/lookup/index.spec.ts
+@@ -2990,6 +2990,74 @@ describe('workers/repository/process/lookup/index', () => {
+       ]);
+     });
+ 
++    it('should prefer the lowest patch release above the current version when preferLesserPatch is enabled', async () => {
++      config.currentValue = '1.0.0';
++      config.packageName = 'some/action';
++      config.preferLesserPatch = true;
++      config.datasource = GithubReleasesDatasource.id;
++      getGithubReleases.mockResolvedValueOnce({
++        releases: [
++          { version: '1.0.0' },
++          { version: '1.2.0' },
++          { version: '1.1.0' },
++          { version: '1.0.2' },
++          { version: '1.0.1' },
++        ],
++      });
++
++      const { updates } = await Result.wrap(
++        lookup.lookupUpdates(config),
++      ).unwrapOrThrow();
++
++      expect(updates).toEqual([
++        {
++          bucket: 'non-major',
++          isBreaking: false,
++          newMajor: 1,
++          newMinor: 0,
++          newPatch: 1,
++          newValue: '1.0.1',
++          newVersion: '1.0.1',
++          updateType: 'patch',
++          hasAttestation: undefined,
++        },
++      ]);
++    });
++
++    it('should prefer the lowest minor release above the current version when preferLesserMinor is enabled', async () => {
++      config.currentValue = '1.0.0';
++      config.packageName = 'some/action';
++      config.preferLesserMinor = true;
++      config.datasource = GithubReleasesDatasource.id;
++      getGithubReleases.mockResolvedValueOnce({
++        releases: [
++          { version: '1.0.0' },
++          { version: '1.2.0' },
++          { version: '1.1.0' },
++          { version: '1.0.2' },
++          { version: '1.0.1' },
++        ],
++      });
++
++      const { updates } = await Result.wrap(
++        lookup.lookupUpdates(config),
++      ).unwrapOrThrow();
++
++      expect(updates).toEqual([
++        {
++          bucket: 'non-major',
++          isBreaking: false,
++          newMajor: 1,
++          newMinor: 1,
++          newPatch: 0,
++          newValue: '1.1.0',
++          newVersion: '1.1.0',
++          updateType: 'minor',
++          hasAttestation: undefined,
++        },
++      ]);
++    });
++
+     it('should allow unstable versions in same major for node', async () => {
+       config.currentValue = '20.3.0';
+       config.packageName = 'node';
+diff --git a/lib/workers/repository/process/lookup/types.ts b/lib/workers/repository/process/lookup/types.ts
+index 215a1cf9f1..d783984ba7 100644
+--- a/lib/workers/repository/process/lookup/types.ts
++++ b/lib/workers/repository/process/lookup/types.ts
+@@ -17,7 +17,10 @@ export interface FilterConfig {
+   followTag?: string;
+   ignoreDeprecated?: boolean;
+   ignoreUnstable?: boolean;
++  isVulnerabilityAlert?: boolean;
+   maxMajorIncrement?: number;
++  preferLesserMinor?: boolean;
++  preferLesserPatch?: boolean;
+   respectLatest?: boolean;
+   updatePinnedDependencies?: boolean;
+   versioning?: string;
+@@ -55,7 +58,6 @@ export interface LookupUpdateConfig
+   rollbackPrs?: boolean;
+   currentDigest?: string;
+   lockedVersion?: string;
+-  isVulnerabilityAlert?: boolean;
+   datasource: string;
+   packageName: string;
+   minimumConfidence?: MergeConfidence | undefined;
