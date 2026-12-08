@@ -38,12 +38,14 @@ jobs:
             - run:
                 name: Install Tools
                 command: |
+                    cd renovate
                     mise trust
                     MISE_ALL_COMPILE=0 mise install --include-task-tools
                     mise exec -c "pnpm install"
             - run:
                 name: Build & Publish
                 command: |
+                    cd renovate
                     mise exec -c "pnpm build"
                     docker build -t app --build-arg BASE_IMAGE_TYPE=full -f tools/docker/Dockerfile --load .
                     echo "$CONTAINER_REGISTRY_PASS" | docker login ghcr.io -u $CONTAINER_REGISTRY_USER --password-stdin
