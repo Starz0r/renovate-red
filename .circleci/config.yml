@@ -4,7 +4,7 @@ executors:
   docker:
     working_directory: /tmp/workspace0
     docker:
-      - image: docker:29.10.1
+      - image: docker:20.10.1
 
 jobs:
     build:
@@ -13,7 +13,7 @@ jobs:
         steps:
             - checkout
             - setup_remote_docker:
-                version: docker29
+                version: 20.10.24
             #- restore_cache:
                 #keys:
                     #- pipenv-v0-{{ checksum "Pipfile.lock" }}
