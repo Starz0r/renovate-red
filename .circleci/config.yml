@@ -8,7 +8,7 @@ executors:
 
 jobs:
     build:
-        resource_class: small
+        resource_class: medium.gen2
         executor: docker
         steps:
             - checkout
