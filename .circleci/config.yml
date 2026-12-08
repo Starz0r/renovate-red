@@ -25,9 +25,9 @@ jobs:
                     chmod +x /usr/bin/mise
                     git pull --recurse-submodules
                     git submodule update --remote --recursive
-                    git -C renovate apply --check patches/0000-lookup-prefer-lesser-versions.patch
-                    git -C renovate apply patches/0000-lookup-prefer-lesser-versions.patch
                     cd renovate
+                    git apply --check ../patches/0000-lookup-prefer-lesser-versions.patch
+                    git apply ../patches/0000-lookup-prefer-lesser-versions.patch
                     mise exec
                     pnpm install
                     pnpm build
