@@ -4,7 +4,7 @@ executors:
   docker:
     working_directory: /tmp/workspace0
     docker:
-      - image: docker:20.10.1
+      - image: docker:29.10.1
 
 jobs:
     build:
@@ -13,23 +13,23 @@ jobs:
         steps:
             - checkout
             - setup_remote_docker:
-                version: 20.10.24
+                version: 29.10.1
             #- restore_cache:
                 #keys:
                     #- pipenv-v0-{{ checksum "Pipfile.lock" }}
             - run:
                 name: Build application
                 command: |
-                    apk add wget git
+                    apk add wget git openssl
                     wget https://github.com/jdx/mise/releases/download/v2026.12.5/mise-v2026.12.5-linux-x64-musl -O /usr/bin/mise
                     chmod +x /usr/bin/mise
+                    git submodule init
                     git pull --recurse-submodules
-                    git submodule update --remote --recursive
                     cd renovate
                     git apply --check ../patches/0000-lookup-prefer-lesser-versions.patch
                     git apply ../patches/0000-lookup-prefer-lesser-versions.patch
                     mise trust
-                    mise install --locked --include-task-tools
+                    MISE_ALL_COMPILE=0 mise install --include-task-tools
                     mise exec -c "pnpm install"
                     mise exec -c "pnpm build"
                     docker build -t app --build-arg BASE_IMAGE_TYPE=full -f tools/docker/Dockerfile --load .
