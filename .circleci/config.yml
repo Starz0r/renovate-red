@@ -13,7 +13,7 @@ jobs:
         steps:
             - checkout
             - setup_remote_docker:
-                version: 29.10.1
+                version: docker29
             #- restore_cache:
                 #keys:
                     #- pipenv-v0-{{ checksum "Pipfile.lock" }}
