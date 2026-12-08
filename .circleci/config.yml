@@ -1,0 +1,53 @@
+version: 2.1
+
+executors:
+  docker:
+    working_directory: /tmp/workspace0
+    docker:
+      - image: docker:20.10.1
+
+jobs:
+    build:
+        resource_class: small
+        executor: docker
+        steps:
+            - checkout
+            - setup_remote_docker:
+                version: 20.10.24
+            #- restore_cache:
+                #keys:
+                    #- pipenv-v0-{{ checksum "Pipfile.lock" }}
+            - run:
+                name: Build application
+                command: |
+                    apk add wget
+                    wget https://github.com/jdx/mise/releases/download/v2026.12.5/mise-v2026.12.5-linux-x64-musl -O /usr/bin/mise
+                    chmod +x /usr/bin/mise
+                    git pull --recurse-submodules
+                    git submodule update --remote --recursive
+                    git -C renovate apply --check patches/0000-lookup-prefer-lesser-versions.patch
+                    git -C renovate apply patches/0000-lookup-prefer-lesser-versions.patch
+                    cd renovate
+                    mise exec
+                    pnpm install
+                    pnpm build
+                    docker build -t app --build-arg BASE_IMAGE_TYPE=full -f tools/docker/Dockerfile --load .
+                    echo $CONTAINER_REGISTRY_PASS | docker login ghcr.io -u $CONTAINER_REGISTRY_USER --password-stdin
+                    docker tag app $CONTAINER_REGISTRY_URL/$CONTAINER_REGISTRY/renovate-red:latest
+                    docker push $CONTAINER_REGISTRY_URL/$CONTAINER_REGISTRY/renovate-red:latest
+                    docker tag app $CONTAINER_REGISTRY_URL/$CONTAINER_REGISTRY/renovate-red:$(git describe --tags --abbrev=0)
+                    docker push $CONTAINER_REGISTRY_URL/$CONTAINER_REGISTRY/renovate-red:$(git describe --tags --abbrev=0)
+            #- save_cache:
+                #key: pipenv-v0-{{ checksum "Pipfile.lock" }}
+                #paths:
+                    #- ~/.cache/pipenv
+                            
+workflows:
+    version: 2
+    build:
+        jobs:
+            - build:
+                name: Build & Deploy
+                filters:
+                    branches:
+                        only: master
