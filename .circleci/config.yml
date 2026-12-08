@@ -18,22 +18,35 @@ jobs:
                 #keys:
                     #- pipenv-v0-{{ checksum "Pipfile.lock" }}
             - run:
-                name: Build application
+                name: Environment Check
+                command: |
+                    [ -z "$CONTAINER_REGISTRY_PASS" ] && false || true 
+            - run:
+                name: Install Pre-requisites
                 command: |
                     apk add wget git openssl libstdc++ gcompat libatomic bash
                     wget https://github.com/jdx/mise/releases/download/v2026.12.5/mise-v2026.12.5-linux-x64-musl -O /usr/bin/mise
                     chmod +x /usr/bin/mise
+            - run:
+                name: Apply Patches
+                command: |
                     git submodule init
                     git pull --recurse-submodules
                     cd renovate
                     git apply --check ../patches/0000-lookup-prefer-lesser-versions.patch
                     git apply ../patches/0000-lookup-prefer-lesser-versions.patch
+            - run:
+                name: Install Tools
+                command: |
                     mise trust
                     MISE_ALL_COMPILE=0 mise install --include-task-tools
                     mise exec -c "pnpm install"
+            - run:
+                name: Build & Publish
+                command: |
                     mise exec -c "pnpm build"
                     docker build -t app --build-arg BASE_IMAGE_TYPE=full -f tools/docker/Dockerfile --load .
-                    echo $CONTAINER_REGISTRY_PASS | docker login ghcr.io -u $CONTAINER_REGISTRY_USER --password-stdin
+                    echo "$CONTAINER_REGISTRY_PASS" | docker login ghcr.io -u $CONTAINER_REGISTRY_USER --password-stdin
                     docker tag app $CONTAINER_REGISTRY_URL/$CONTAINER_REGISTRY/renovate-red:latest
                     docker push $CONTAINER_REGISTRY_URL/$CONTAINER_REGISTRY/renovate-red:latest
                     docker tag app $CONTAINER_REGISTRY_URL/$CONTAINER_REGISTRY/renovate-red:$(git describe --tags --abbrev=0)
