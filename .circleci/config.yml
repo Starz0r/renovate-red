@@ -51,8 +51,8 @@ jobs:
                     echo $CONTAINER_REGISTRY_PASS | docker login ghcr.io -u $CONTAINER_REGISTRY_USER --password-stdin
                     docker tag app $CONTAINER_REGISTRY_URL/$CONTAINER_REGISTRY/renovate-red:latest
                     docker push $CONTAINER_REGISTRY_URL/$CONTAINER_REGISTRY/renovate-red:latest
-                    docker tag app $CONTAINER_REGISTRY_URL/$CONTAINER_REGISTRY/renovate-red:$(git describe --tags --abbrev=0)
-                    docker push $CONTAINER_REGISTRY_URL/$CONTAINER_REGISTRY/renovate-red:$(git describe --tags --abbrev=0)
+                    docker tag app $CONTAINER_REGISTRY_URL/$CONTAINER_REGISTRY/renovate-red:$(git -C "$(git rev-parse --show-superproject-working-tree)" describe --tags --abbrev=0)
+                    docker push $CONTAINER_REGISTRY_URL/$CONTAINER_REGISTRY/renovate-red:$(git -C "$(git rev-parse --show-superproject-working-tree)" describe --tags --abbrev=0)
             #- save_cache:
                 #key: pipenv-v0-{{ checksum "Pipfile.lock" }}
                 #paths:
