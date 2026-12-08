@@ -20,7 +20,7 @@ jobs:
             - run:
                 name: Build application
                 command: |
-                    apk add wget git openssl
+                    apk add wget git openssl libstdc++ gcompat
                     wget https://github.com/jdx/mise/releases/download/v2026.12.5/mise-v2026.12.5-linux-x64-musl -O /usr/bin/mise
                     chmod +x /usr/bin/mise
                     git submodule init
