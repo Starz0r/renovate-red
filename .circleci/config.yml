@@ -28,7 +28,8 @@ jobs:
                     cd renovate
                     git apply --check ../patches/0000-lookup-prefer-lesser-versions.patch
                     git apply ../patches/0000-lookup-prefer-lesser-versions.patch
-                    mise install --locked
+                    mise trust
+                    mise install --locked --include-task-tools
                     mise exec -c "pnpm install"
                     mise exec -c "pnpm build"
                     docker build -t app --build-arg BASE_IMAGE_TYPE=full -f tools/docker/Dockerfile --load .
