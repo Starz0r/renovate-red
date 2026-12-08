@@ -28,9 +28,9 @@ jobs:
                     cd renovate
                     git apply --check ../patches/0000-lookup-prefer-lesser-versions.patch
                     git apply ../patches/0000-lookup-prefer-lesser-versions.patch
-                    mise exec
-                    pnpm install
-                    pnpm build
+                    mise install --locked
+                    mise exec -c "pnpm install"
+                    mise exec -c "pnpm build"
                     docker build -t app --build-arg BASE_IMAGE_TYPE=full -f tools/docker/Dockerfile --load .
                     echo $CONTAINER_REGISTRY_PASS | docker login ghcr.io -u $CONTAINER_REGISTRY_USER --password-stdin
                     docker tag app $CONTAINER_REGISTRY_URL/$CONTAINER_REGISTRY/renovate-red:latest
