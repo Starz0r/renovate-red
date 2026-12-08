@@ -48,7 +48,7 @@ jobs:
                     cd renovate
                     mise exec -c "pnpm build"
                     docker build -t app --build-arg BASE_IMAGE_TYPE=full -f tools/docker/Dockerfile --load .
-                    echo "$CONTAINER_REGISTRY_PASS" | docker login ghcr.io -u $CONTAINER_REGISTRY_USER --password-stdin
+                    echo $CONTAINER_REGISTRY_PASS | docker login ghcr.io -u $CONTAINER_REGISTRY_USER --password-stdin
                     docker tag app $CONTAINER_REGISTRY_URL/$CONTAINER_REGISTRY/renovate-red:latest
                     docker push $CONTAINER_REGISTRY_URL/$CONTAINER_REGISTRY/renovate-red:latest
                     docker tag app $CONTAINER_REGISTRY_URL/$CONTAINER_REGISTRY/renovate-red:$(git describe --tags --abbrev=0)
